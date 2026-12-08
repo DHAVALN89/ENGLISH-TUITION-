@@ -97,7 +97,7 @@ class SpeakRequest(BaseModel):
 def synthesize_speech_base64(text: str, voice_name: str = "Kore") -> str | None:
     try:
         tts_response = client.models.generate_content(
-            model="gemini-2.5-flash-preview-tts",
+            model="gemini-3.5-flash-lite-preview-tts",
             contents=f"Read clearly at a natural professional pace: {text}",
             config=types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
@@ -405,7 +405,7 @@ async def analyze_text(payload: AnalyzeRequest):
 
     try:
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -451,7 +451,7 @@ async def create_draft(payload: DraftRequest):
 
     try:
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
