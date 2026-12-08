@@ -2,16 +2,14 @@ import os
 import base64
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
 PORT = int(os.getenv("PORT", "8011"))
-
-# Set ORG_API_KEY in your environment for team security (change default before production)
 ORG_API_KEY = os.getenv("ORG_API_KEY", "change-me-org-secret-2026")
 
-# Customize this style guide for your organization's brand voice, product names, and rules
 COMPANY_STYLE_RULES = """
 - Always maintain a respectful, solution-oriented, and accountable corporate voice.
 - Lead with the key action, decision, or deadline first (BLUF - Bottom Line Up Front).
@@ -23,11 +21,11 @@ COMPANY_STYLE_RULES = """
 app = FastAPI(
     title="English Tuition - Organization Edition (v3)",
     description=(
-        "Enterprise-ready AI writing & communication coach: grammar, spelling, "
-        "Executive/Diplomatic tones, 1-10 Communication Score, Company Style Guide, "
-        "multi-language support, draft generator, and TTS pronunciation."
+        "Enterprise-ready AI writing & communication coach with built-in mobile web UI: "
+        "grammar, spelling, Executive/Diplomatic tones, 1-10 Communication Score, "
+        "Company Style Guide, multi-language support, draft generator, and TTS pronunciation."
     ),
-    version="3.0.0",
+    version="3.1.0",
 )
 
 app.add_middleware(
@@ -56,78 +54,44 @@ def verify_org_key(x_org_key: str | None = Header(default=None)):
 
 class AnalyzeRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Raw text typed by the employee")
-    target_language: str = Field(
-        default="English",
-        description="Target language for correction and rewrites (e.g., English, Hindi, Marathi, Spanish, French)",
-    )
-    audience: str = Field(
-        default="General Workplace",
-        description="Intended audience (e.g., 'CEO / Leadership', 'External Client', 'Internal Team', 'HR')",
-    )
-    include_audio: bool = Field(
-        default=False,
-        description="Set true to return base64 WAV pronunciation audio for corrected_text",
-    )
-    voice_name: str = Field(
-        default="Kore",
-        description="Gemini TTS voice name (Kore, Puck, Charon, Fenrir, Aoede)",
-    )
+    target_language: str = Field(default="English")
+    audience: str = Field(default="General Workplace")
+    include_audio: bool = Field(default=False)
+    voice_name: str = Field(default="Kore")
 
 
 class OrgKeyboardResponse(BaseModel):
-    detected_language: str = Field(description="Language detected in the user's input")
-    target_language: str = Field(description="Language used for corrections and rewrites")
-    corrected_text: str = Field(description="Grammar and spelling fixed while preserving original intent")
-    has_issues: bool = Field(description="True if spelling, grammar, clarity, or tone issues were found")
-    issues_summary: list[str] = Field(
-        default_factory=list,
-        description="Brief notes on spelling, grammar, or style-guide fixes made",
-    )
-    communication_score: int = Field(
-        ge=1,
-        le=10,
-        description="Professional communication clarity & impact score (1-10) for the original draft",
-    )
-    coaching_tip: str = Field(
-        description="One concise, actionable coaching tip to improve the writer's communication skill"
-    )
-    executive_tone: str = Field(
-        description="Concise, high-impact, decision-oriented rewrite suitable for senior leadership"
-    )
-    diplomatic_tone: str = Field(
-        description="Tactful, empathetic, client-safe rewrite ideal for pushback, delays, or sensitive topics"
-    )
-    professional_tone: str = Field(
-        description="Polite, polished, standard business rewrite"
-    )
-    casual_tone: str = Field(
-        description="Warm, natural, respectful rewrite for internal team chat"
-    )
-    concise_draft: str = Field(
-        description="Short, direct message for quick replies"
-    )
-    audio_base64: str | None = Field(
-        default=None,
-        description="Base64-encoded WAV audio of corrected_text when include_audio=true",
-    )
+    detected_language: str
+    target_language: str
+    corrected_text: str
+    has_issues: bool
+    issues_summary: list[str] = Field(default_factory=list)
+    communication_score: int = Field(ge=1, le=10)
+    coaching_tip: str
+    executive_tone: str
+    diplomatic_tone: str
+    professional_tone: str
+    casual_tone: str
+    concise_draft: str
+    audio_base64: str | None = None
 
 
 class DraftRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, description="Short bullet or idea to expand into a full message")
-    target_language: str = Field(default="English", description="Language for the generated drafts")
-    audience: str = Field(default="External Client", description="Target audience for the message")
+    prompt: str = Field(..., min_length=1)
+    target_language: str = Field(default="English")
+    audience: str = Field(default="External Client")
 
 
 class OrgDraftResponse(BaseModel):
-    executive_draft: str = Field(description="Brief, structured draft for leadership")
-    client_ready_draft: str = Field(description="Polished, courteous draft for external clients")
-    diplomatic_draft: str = Field(description="Tactful draft for handling delays, declines, or sensitive updates")
-    short_draft: str = Field(description="Quick 1-2 sentence reply")
+    executive_draft: str
+    client_ready_draft: str
+    diplomatic_draft: str
+    short_draft: str
 
 
 class SpeakRequest(BaseModel):
-    text: str = Field(..., min_length=1, description="Text to convert to pronunciation audio")
-    voice_name: str = Field(default="Kore", description="Gemini TTS voice name")
+    text: str = Field(..., min_length=1)
+    voice_name: str = Field(default="Kore")
 
 
 def synthesize_speech_base64(text: str, voice_name: str = "Kore") -> str | None:
@@ -154,13 +118,262 @@ def synthesize_speech_base64(text: str, voice_name: str = "Kore") -> str | None:
     return None
 
 
-@app.get("/")
+WEB_APP_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>English Tuition — Organization Writing Coach</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f4f6f9; color: #1e293b; padding: 16px; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .header { background: #ffffff; padding: 18px 20px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 14px; }
+    .header h1 { margin: 0; font-size: 20px; color: #0f172a; }
+    .header p { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+    .card { background: #ffffff; padding: 16px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .field { flex: 1; min-width: 140px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 4px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; background: #f8fafc; color: #0f172a; }
+    textarea { min-height: 110px; resize: vertical; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    button { border: none; border-radius: 10px; padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #2563eb; color: #ffffff; flex: 1; }
+    .btn-secondary { background: #0f766e; color: #ffffff; flex: 1; }
+    .btn-mic { background: #e2e8f0; color: #0f172a; }
+    .btn-small { background: #e2e8f0; color: #0f172a; padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-small:hover { background: #cbd5e1; }
+    .score-box { display: flex; align-items: center; justify-content: space-between; background: #eff6ff; border: 1px solid #bfdbfe; padding: 12px 14px; border-radius: 12px; margin-bottom: 12px; }
+    .score-badge { font-size: 18px; font-weight: 700; color: #1d4ed8; }
+    .tip { font-size: 13px; color: #1e3a8a; margin-top: 4px; }
+    .result-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+    .result-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .result-title { font-size: 13px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px; }
+    .result-text { font-size: 15px; line-height: 1.5; color: #0f172a; white-space: pre-wrap; }
+    .status { font-size: 13px; color: #dc2626; margin-top: 8px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>English Tuition — Writing Coach</h1>
+      <p>Grammar, Spelling, Executive &amp; Diplomatic Tones, Drafts &amp; Pronunciation</p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="orgKey">Team Access Key (X-Org-Key)</label>
+          <input id="orgKey" type="password" placeholder="Enter organization key" />
+        </div>
+        <div class="field">
+          <label for="language">Target Language</label>
+          <select id="language">
+            <option value="English">English</option>
+            <option value="Hindi">Hindi</option>
+            <option value="Marathi">Marathi</option>
+            <option value="Spanish">Spanish</option>
+            <option value="French">French</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="audience">Audience</label>
+          <select id="audience">
+            <option value="General Workplace">General Workplace</option>
+            <option value="External Client">External Client</option>
+            <option value="CEO / Leadership">CEO / Leadership</option>
+            <option value="Internal Team">Internal Team</option>
+            <option value="HR">HR</option>
+          </select>
+        </div>
+      </div>
+
+      <label for="inputText">Type or speak your message / short draft idea</label>
+      <textarea id="inputText" placeholder="Example: u didnt send the report yet pls send asap"></textarea>
+
+      <div class="actions">
+        <button class="btn-mic" id="btnMic" onclick="startVoice()">🎤 Speak</button>
+        <button class="btn-primary" id="btnAnalyze" onclick="runAnalyze()">✨ Check &amp; Rewrite</button>
+        <button class="btn-secondary" id="btnDraft" onclick="runDraft()">📝 Create Draft</button>
+      </div>
+      <div id="statusMsg" class="status"></div>
+    </div>
+
+    <div id="resultsContainer" class="card hidden"></div>
+  </div>
+
+  <script>
+    const orgKeyInput = document.getElementById("orgKey");
+    orgKeyInput.value = localStorage.getItem("english_tuition_org_key") || "change-me-org-secret-2026";
+    orgKeyInput.addEventListener("change", () => {
+      localStorage.setItem("english_tuition_org_key", orgKeyInput.value.trim());
+    });
+
+    function setStatus(msg) {
+      document.getElementById("statusMsg").textContent = msg;
+    }
+
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        const old = btn.textContent;
+        btn.textContent = "✅ Copied";
+        setTimeout(() => (btn.textContent = old), 1200);
+      });
+    }
+
+    function speakText(text) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const lang = document.getElementById("language").value;
+      const map = { English: "en-IN", Hindi: "hi-IN", Marathi: "mr-IN", Spanish: "es-ES", French: "fr-FR" };
+      utter.lang = map[lang] || "en-US";
+      window.speechSynthesis.speak(utter);
+    }
+
+    function startVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        setStatus("Voice typing is not supported in this browser. Try Chrome.");
+        return;
+      }
+      const recognition = new SpeechRecognition();
+      const lang = document.getElementById("language").value;
+      const map = { English: "en-IN", Hindi: "hi-IN", Marathi: "mr-IN", Spanish: "es-ES", French: "fr-FR" };
+      recognition.lang = map[lang] || "en-IN";
+      document.getElementById("btnMic").textContent = "🔴 Listening...";
+      recognition.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        const box = document.getElementById("inputText");
+        box.value = (box.value ? box.value + " " : "") + transcript;
+      };
+      recognition.onend = () => { document.getElementById("btnMic").textContent = "🎤 Speak"; };
+      recognition.onerror = () => { document.getElementById("btnMic").textContent = "🎤 Speak"; };
+      recognition.start();
+    }
+
+    function buildCard(title, text) {
+      const safe = text.replace(/`/g, "\`").replace(/\$/g, "\$");
+      const div = document.createElement("div");
+      div.className = "result-card";
+      div.innerHTML = `
+        <div class="result-top">
+          <span class="result-title">${title}</span>
+          <div>
+            <button class="btn-small" onclick="speakText(this.dataset.txt)">🔊 Listen</button>
+            <button class="btn-small" onclick="copyText(this.dataset.txt, this)">📋 Copy</button>
+          </div>
+        </div>
+        <div class="result-text"></div>
+      `;
+      div.querySelector(".result-text").textContent = text;
+      div.querySelectorAll("button").forEach(b => b.dataset.txt = text);
+      return div;
+    }
+
+    async function runAnalyze() {
+      const text = document.getElementById("inputText").value.trim();
+      if (!text) return setStatus("Please type or speak a message first.");
+      setStatus("Analyzing...");
+      localStorage.setItem("english_tuition_org_key", orgKeyInput.value.trim());
+
+      try {
+        const res = await fetch("/analyze", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Org-Key": orgKeyInput.value.trim()
+          },
+          body: JSON.stringify({
+            text,
+            target_language: document.getElementById("language").value,
+            audience: document.getElementById("audience").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) return setStatus("Error: " + (data.detail || res.statusText));
+
+        setStatus("");
+        const container = document.getElementById("resultsContainer");
+        container.innerHTML = "";
+        container.classList.remove("hidden");
+
+        const scoreDiv = document.createElement("div");
+        scoreDiv.className = "score-box";
+        scoreDiv.innerHTML = `
+          <div>
+            <div class="score-badge">Communication Score: ${data.communication_score}/10</div>
+            <div class="tip">💡 ${data.coaching_tip}</div>
+          </div>
+        `;
+        container.appendChild(scoreDiv);
+
+        container.appendChild(buildCard("Corrected Text", data.corrected_text));
+        container.appendChild(buildCard("Executive Tone", data.executive_tone));
+        container.appendChild(buildCard("Diplomatic Tone", data.diplomatic_tone));
+        container.appendChild(buildCard("Professional Tone", data.professional_tone));
+        container.appendChild(buildCard("Casual Team Tone", data.casual_tone));
+        container.appendChild(buildCard("Concise Reply", data.concise_draft));
+      } catch (err) {
+        setStatus("Network error: " + err.message);
+      }
+    }
+
+    async function runDraft() {
+      const prompt = document.getElementById("inputText").value.trim();
+      if (!prompt) return setStatus("Please type a short draft idea first.");
+      setStatus("Generating drafts...");
+      localStorage.setItem("english_tuition_org_key", orgKeyInput.value.trim());
+
+      try {
+        const res = await fetch("/draft", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Org-Key": orgKeyInput.value.trim()
+          },
+          body: JSON.stringify({
+            prompt,
+            target_language: document.getElementById("language").value,
+            audience: document.getElementById("audience").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) return setStatus("Error: " + (data.detail || res.statusText));
+
+        setStatus("");
+        const container = document.getElementById("resultsContainer");
+        container.innerHTML = "";
+        container.classList.remove("hidden");
+
+        container.appendChild(buildCard("Executive Draft", data.executive_draft));
+        container.appendChild(buildCard("Client-Ready Draft", data.client_ready_draft));
+        container.appendChild(buildCard("Diplomatic Draft", data.diplomatic_draft));
+        container.appendChild(buildCard("Short Reply Draft", data.short_draft));
+      } catch (err) {
+        setStatus("Network error: " + err.message);
+      }
+    }
+  </script>
+</body>
+</html>
+"""
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home_ui():
+    """Serves the built-in mobile-friendly web app."""
+    return WEB_APP_HTML
+
+
+@app.get("/health")
 async def health_check():
     return {
         "status": "ok",
-        "app": "English Tuition - Organization Edition v3",
+        "app": "English Tuition - Organization Edition v3.1",
         "port": PORT,
-        "auth_required": "X-Org-Key header on POST endpoints",
     }
 
 
@@ -176,7 +389,7 @@ async def analyze_text(payload: AnalyzeRequest):
 
     prompt = (
         "You are 'English Tuition (Organization Edition)', an executive communication coach "
-        "and corporate writing assistant embedded in a mobile keyboard.\n\n"
+        "and corporate writing assistant.\n\n"
         f"Company Style Rules:\n{COMPANY_STYLE_RULES}\n\n"
         f"Target Language: {payload.target_language}\n"
         f"Audience: {payload.audience}\n\n"
